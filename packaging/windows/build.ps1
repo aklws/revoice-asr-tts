@@ -28,9 +28,15 @@ $uvLockSource = Join-Path $repoRoot "uv.lock"
 $envExampleSource = Join-Path $repoRoot ".env.example"
 $assetDir = Join-Path $repoRoot "asset"
 $assetExcludeFiles = @("*.mp3", "*.wav", "*.ogg", "*.flac", "*.m4a", "*.aac", "*.wma","*.mp4")
-$ffmpegDir = Join-Path $repoRoot "bin\ffmpeg"
-$flashAttnDir = Join-Path $repoRoot "bin\flash_attn"
-$uvLocalExe = Join-Path $repoRoot "bin\uv\uv.exe"
+$binRoot = Join-Path $repoRoot "bin"
+$ffmpegDir = Join-Path $binRoot "ffmpeg"
+$flashAttnDir = Join-Path $binRoot "flash_attn"
+$ggufRuntimeDir = Join-Path $binRoot "fun-asr-gguf"
+$cudaArchiveNames = @(
+    "llama-b7798-bin-win-cuda-12.4-x64.zip",
+    "cudart-llama-bin-win-cuda-12.4-x64.zip"
+)
+$uvLocalExe = Join-Path $binRoot "uv\uv.exe"
 $vendorRoot = Join-Path $repoRoot "vendor"
 $upxCommand = Get-Command upx -ErrorAction SilentlyContinue
 
@@ -322,6 +328,23 @@ if ($NoBundledFfmpeg) {
 if (Test-Path $flashAttnDir) {
     Invoke-RobocopyCopy $flashAttnDir (Join-Path $packageDir "bin\flash_attn") @("__pycache__")
 }
+
+# FunASR GGUF 的 CUDA 运行时：ensure_runtime_binaries() 依赖这些文件，
+# 缺失时打包版会静默回退到 vendor 自带的 CPU/Vulkan llama.cpp。
+if (Test-Path $ggufRuntimeDir) {
+    Write-Host "Copying bundled llama.cpp CUDA runtime ..."
+    Invoke-RobocopyCopy $ggufRuntimeDir (Join-Path $packageDir "bin\fun-asr-gguf") @("__pycache__")
+} else {
+    Write-Warning "未找到 llama.cpp CUDA 运行时目录: $ggufRuntimeDir"
+}
+foreach ($cudaArchiveName in $cudaArchiveNames) {
+    $cudaArchivePath = Join-Path $binRoot $cudaArchiveName
+    if (-not (Test-Path $cudaArchivePath)) {
+        throw "未找到 llama.cpp CUDA 运行时压缩包: $cudaArchivePath（缺失会导致打包版回退到 CPU/Vulkan）"
+    }
+    Copy-FileIfExists $cudaArchivePath (Join-Path $packageDir "bin\$cudaArchiveName")
+}
+
 if (Test-Path $assetDir) {
     Invoke-RobocopyCopy $assetDir (Join-Path $packageDir "asset") @("__pycache__") $assetExcludeFiles
 } else {
